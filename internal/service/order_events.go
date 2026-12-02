@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/edamasop/events"
+	"github.com/edamasop/messaging"
 	"github.com/sirupsen/logrus"
 )
 
@@ -32,19 +33,54 @@ func NewOrderEventConsumer(orders Order, log *logrus.Entry) *OrderEventConsumer 
 	}
 }
 
+// PaymentSuccessfulEventAttributes extracts the business ids from the event
+// payload. It runs in the WithEventAttributes decorator, so the handler itself
+// stays free of telemetry calls.
+func PaymentSuccessfulEventAttributes(data json.RawMessage) []messaging.Attribute {
+	var payment events.PaymentPayload
+	if err := json.Unmarshal(data, &payment); err != nil {
+		return nil
+	}
+
+	return []messaging.Attribute{
+		{Key: "order.id", Value: payment.OrderID},
+		{Key: "payment.id", Value: payment.ID},
+		{Key: "payment.status", Value: payment.Status},
+	}
+}
+
+// ShipmentUpdatedEventAttributes extracts the shipment/order ids from the
+// shipment.updated payload.
+func ShipmentUpdatedEventAttributes(data json.RawMessage) []messaging.Attribute {
+	var shipment events.ShipmentPayload
+	if err := json.Unmarshal(data, &shipment); err != nil {
+		return nil
+	}
+
+	return []messaging.Attribute{
+		{Key: "order.id", Value: shipment.OrderID},
+		{Key: "shipment.id", Value: shipment.ID},
+		{Key: "shipment.status", Value: shipment.Status},
+	}
+}
+
 // HandlePaymentSuccessful moves the order to PAID.
-func (c *OrderEventConsumer) HandlePaymentSuccessful(data json.RawMessage) (bool, error) {
+func (c *OrderEventConsumer) HandlePaymentSuccessful(
+	ctx context.Context,
+	data json.RawMessage,
+) messaging.HandlerResult {
 	var payment events.PaymentPayload
 	if err := json.Unmarshal(data, &payment); err != nil {
 		c.log.WithError(err).Warn("invalid payment.successful payload")
-		return false, fmt.Errorf("decode payment.successful payload: %w", err)
+		return messaging.HandlerResult{Err: fmt.Errorf("decode payment.successful payload: %w", err)}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), orderEventTimeout)
+	ctx, cancel := context.WithTimeout(ctx, orderEventTimeout)
 	defer cancel()
 
 	if err := c.orders.MarkPaid(ctx, payment.OrderID); err != nil {
-		return c.handleError(err, "payment.successful", payment.OrderID)
+		retry, err := c.handleError(err, "payment.successful", payment.OrderID)
+		return messaging.HandlerResult{Retry: retry, Err: err}
 	}
 
 	c.log.WithFields(logrus.Fields{
@@ -52,7 +88,11 @@ func (c *OrderEventConsumer) HandlePaymentSuccessful(data json.RawMessage) (bool
 		"payment_id": payment.ID,
 	}).Info("order marked as paid")
 
-	return false, nil
+	return messaging.HandlerResult{
+		Attributes: []messaging.Attribute{
+			{Key: "order.status", Value: "PAID"},
+		},
+	}
 }
 
 // shipmentStatusDelivered is the status the shipment service puts into
@@ -62,11 +102,14 @@ const shipmentStatusDelivered = "DELIVERED"
 // HandleShipmentDelivered moves the order to COMPLETED. It is registered for
 // shipment.updated, which is also emitted when delivery starts, so anything
 // that is not an actual delivery is acknowledged and ignored.
-func (c *OrderEventConsumer) HandleShipmentDelivered(data json.RawMessage) (bool, error) {
+func (c *OrderEventConsumer) HandleShipmentDelivered(
+	ctx context.Context,
+	data json.RawMessage,
+) messaging.HandlerResult {
 	var shipment events.ShipmentPayload
 	if err := json.Unmarshal(data, &shipment); err != nil {
 		c.log.WithError(err).Warn("invalid shipment.updated payload")
-		return false, fmt.Errorf("decode shipment.updated payload: %w", err)
+		return messaging.HandlerResult{Err: fmt.Errorf("decode shipment.updated payload: %w", err)}
 	}
 
 	if shipment.Status != shipmentStatusDelivered {
@@ -76,14 +119,15 @@ func (c *OrderEventConsumer) HandleShipmentDelivered(data json.RawMessage) (bool
 			"status":      shipment.Status,
 		}).Debug("shipment event is not a delivery; ignored")
 
-		return false, nil
+		return messaging.HandlerResult{}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), orderEventTimeout)
+	ctx, cancel := context.WithTimeout(ctx, orderEventTimeout)
 	defer cancel()
 
 	if err := c.orders.MarkCompleted(ctx, shipment.OrderID); err != nil {
-		return c.handleError(err, "shipment.delivered", shipment.OrderID)
+		retry, err := c.handleError(err, "shipment.delivered", shipment.OrderID)
+		return messaging.HandlerResult{Retry: retry, Err: err}
 	}
 
 	c.log.WithFields(logrus.Fields{
@@ -91,7 +135,11 @@ func (c *OrderEventConsumer) HandleShipmentDelivered(data json.RawMessage) (bool
 		"shipment_id": shipment.ID,
 	}).Info("order marked as completed")
 
-	return false, nil
+	return messaging.HandlerResult{
+		Attributes: []messaging.Attribute{
+			{Key: "order.status", Value: "COMPLETED"},
+		},
+	}
 }
 
 // handleError decides whether Kafka should retry. Business rejections (unknown
