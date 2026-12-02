@@ -33,10 +33,13 @@ const (
 // Payload verbatim), but they keep logs and any ad-hoc JSON dump readable
 // instead of exposing Go field names.
 type OutboxEvent struct {
-	ID          int64      `json:"id"`
-	AggregateID int64      `json:"aggregate_id"`
-	EventType   string     `json:"event_type"`
-	Payload     []byte     `json:"payload"`
+	ID          int64  `json:"id"`
+	AggregateID int64  `json:"aggregate_id"`
+	EventType   string `json:"event_type"`
+	Payload     []byte `json:"payload"`
+	// TraceParent is the W3C traceparent of the transaction that produced the
+	// event. The outbox poller restores it before publishing to Kafka.
+	TraceParent string     `json:"trace_parent"`
 	CreatedAt   time.Time  `json:"created_at"`
 	ProcessedAt *time.Time `json:"processed_at,omitempty"`
 	LockedUntil *time.Time `json:"locked_until,omitempty"`

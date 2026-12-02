@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/edamasop/events"
+	"github.com/edamasop/messaging/tracing"
 	"github.com/jackc/pgx/v5"
 	"github.com/sirupsen/logrus"
 
@@ -50,6 +51,9 @@ func (s *OrderService) Create(ctx context.Context, dto *schema.OrderCreate) erro
 			s.log.WithError(err).Error("failed to create order")
 			return err
 		}
+
+		tracing.SetOrderID(ctx, order.ID)
+		tracing.SetOrderStatus(ctx, string(order.Status))
 
 		if err := s.createOutboxEvent(ctx, order, events.OrderCreated); err != nil {
 			s.log.WithError(err).Error("failed to create outbox event")
@@ -250,6 +254,7 @@ func (s *OrderService) createOutboxEvent(
 		AggregateID: order.ID,
 		EventType:   string(eventType),
 		Payload:     payload,
+		TraceParent: tracing.TraceParent(ctx),
 		Published:   false,
 	}
 
