@@ -1,6 +1,7 @@
 package http
 
 import (
+	"github.com/edamasop/messaging/tracing"
 	"net/http"
 
 	"order-service/internal/delivery/http/v1"
@@ -21,14 +22,15 @@ func NewRouter(hls *Handlers, opts Options) http.Handler {
 
 	// Outermost first: a panic anywhere below is recovered, every response
 	// carries a request id, and every request is logged and counted.
-	return chain(
+	return tracing.HTTPMiddleware("order-service", chain(
 		mux,
+		withRoutePattern(mux),
 		withRecovery(opts.Monitoring.Log),
 		withRequestID,
 		withCORS(opts.AllowedOrigins),
 		withAccessLog(opts.Monitoring.Log),
 		withMetrics(httpStats),
-	)
+	))
 }
 
 func chain(handler http.Handler, middlewares ...func(http.Handler) http.Handler) http.Handler {
