@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/edamasop/events"
+	"github.com/edamasop/messaging"
 	"github.com/edamasop/messaging/tracing"
 	"github.com/jackc/pgx/v5"
 	"github.com/sirupsen/logrus"
@@ -16,9 +18,12 @@ import (
 	"order-service/internal/schema"
 )
 
+const inboxConsumer = "order-service"
+
 type OrderService struct {
 	orderRepository  repository.Order
 	outboxRepository repository.Outbox
+	inboxRepository  repository.Inbox
 	txManager        repository.TxManager
 	log              *logrus.Entry
 }
@@ -26,12 +31,14 @@ type OrderService struct {
 func NewOrderService(
 	orderRepository repository.Order,
 	outboxRepository repository.Outbox,
+	inboxRepository repository.Inbox,
 	txManager repository.TxManager,
 	log *logrus.Entry,
 ) *OrderService {
 	return &OrderService{
 		orderRepository:  orderRepository,
 		outboxRepository: outboxRepository,
+		inboxRepository:  inboxRepository,
 		txManager:        txManager,
 		log:              log,
 	}
@@ -55,7 +62,7 @@ func (s *OrderService) Create(ctx context.Context, dto *schema.OrderCreate) erro
 		tracing.SetOrderID(ctx, order.ID)
 		tracing.SetOrderStatus(ctx, string(order.Status))
 
-		if err := s.createOutboxEvent(ctx, order, events.OrderCreated); err != nil {
+		if err := s.createOutboxEvent(ctx, order, events.OrderCreated, ""); err != nil {
 			s.log.WithError(err).Error("failed to create outbox event")
 			return err
 		}
@@ -105,7 +112,7 @@ func (s *OrderService) Update(ctx context.Context, id int64, dto *schema.OrderUp
 			return err
 		}
 
-		if err := s.createOutboxEvent(ctx, order, events.OrderUpdated); err != nil {
+		if err := s.createOutboxEvent(ctx, order, events.OrderUpdated, ""); err != nil {
 			s.log.WithError(err).Error("failed to create outbox event")
 			return err
 		}
@@ -129,7 +136,7 @@ func (s *OrderService) Delete(ctx context.Context, id int64) error {
 			return err
 		}
 
-		if err := s.createOutboxEvent(ctx, order, events.OrderDeleted); err != nil {
+		if err := s.createOutboxEvent(ctx, order, events.OrderDeleted, ""); err != nil {
 			s.log.WithError(err).Error("failed to create outbox event")
 			return err
 		}
@@ -149,8 +156,8 @@ func (s *OrderService) List(ctx context.Context) ([]schema.OrderResponse, error)
 // MarkPaid applies the payment.successful event. It is idempotent: an order
 // that is already paid or completed is left untouched, so a redelivered event
 // neither changes the state nor emits a second outbox event.
-func (s *OrderService) MarkPaid(ctx context.Context, orderID int64) error {
-	return s.applyStatusTransition(ctx, orderID, events.OrderPaid, func(order *model.Order) (bool, error) {
+func (s *OrderService) MarkPaid(ctx context.Context, orderID int64, causeEventID, causeEventType string) error {
+	return s.applyStatusTransition(ctx, orderID, events.OrderPaid, causeEventID, causeEventType, func(order *model.Order) (bool, error) {
 		switch order.Status {
 		case model.OrderStatusPaid, model.OrderStatusCompleted:
 			// Already applied, or already further along: never move backwards.
@@ -170,8 +177,8 @@ func (s *OrderService) MarkPaid(ctx context.Context, orderID int64) error {
 // relative order is not guaranteed: delivery may be consumed before the
 // payment event. A delivered order is therefore allowed to go straight to
 // COMPLETED instead of being stuck waiting for the payment event.
-func (s *OrderService) MarkCompleted(ctx context.Context, orderID int64) error {
-	return s.applyStatusTransition(ctx, orderID, events.OrderCompleted, func(order *model.Order) (bool, error) {
+func (s *OrderService) MarkCompleted(ctx context.Context, orderID int64, causeEventID, causeEventType string) error {
+	return s.applyStatusTransition(ctx, orderID, events.OrderCompleted, causeEventID, causeEventType, func(order *model.Order) (bool, error) {
 		switch order.Status {
 		case model.OrderStatusCompleted:
 			return false, nil
@@ -191,6 +198,8 @@ func (s *OrderService) applyStatusTransition(
 	ctx context.Context,
 	orderID int64,
 	eventType events.EventType,
+	causeEventID string,
+	causeEventType string,
 	apply func(order *model.Order) (changed bool, err error),
 ) error {
 	if orderID <= 0 {
@@ -198,6 +207,20 @@ func (s *OrderService) applyStatusTransition(
 	}
 
 	return s.txManager.WithinTransaction(ctx, func(ctx context.Context) error {
+		// Inbox check and the business change share one transaction: a
+		// duplicate event is acknowledged without touching the order, and a
+		// crash rolls back both the inbox row and the outbox event.
+		if causeEventID != "" {
+			fresh, err := s.inboxRepository.MarkProcessed(ctx, inboxConsumer, causeEventID, causeEventType)
+			if err != nil {
+				return fmt.Errorf("mark event %s processed: %w", causeEventID, err)
+			}
+			if !fresh {
+				s.log.WithField("event_id", causeEventID).Debug("duplicate event ignored by inbox")
+				return nil
+			}
+		}
+
 		order, err := s.orderRepository.GetByIDForUpdate(ctx, orderID)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -220,7 +243,7 @@ func (s *OrderService) applyStatusTransition(
 			return fmt.Errorf("update order %d: %w", orderID, err)
 		}
 
-		if err := s.createOutboxEvent(ctx, order, eventType); err != nil {
+		if err := s.createOutboxEvent(ctx, order, eventType, causeEventID); err != nil {
 			return err
 		}
 
@@ -237,6 +260,7 @@ func (s *OrderService) createOutboxEvent(
 	ctx context.Context,
 	order *model.Order,
 	eventType events.EventType,
+	causeEventID string,
 ) error {
 	payload, err := json.Marshal(events.OrderPayload{
 		ID:          order.ID,
@@ -251,11 +275,14 @@ func (s *OrderService) createOutboxEvent(
 	}
 
 	event := &model.OutboxEvent{
-		AggregateID: order.ID,
-		EventType:   string(eventType),
-		Payload:     payload,
-		TraceParent: tracing.TraceParent(ctx),
-		Published:   false,
+		AggregateID:   order.ID,
+		EventType:     string(eventType),
+		Payload:       payload,
+		TraceParent:   tracing.TraceParent(ctx),
+		EventID:       messaging.NewEventID(),
+		CorrelationID: "order-" + strconv.FormatInt(order.ID, 10),
+		CausationID:   causeEventID,
+		Published:     false,
 	}
 
 	return s.outboxRepository.Create(ctx, event)

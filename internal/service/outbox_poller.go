@@ -127,11 +127,23 @@ func (p *OutboxPoller) publishBatch(ctx context.Context) error {
 		// to one order lands on the same partition and keeps its order. Keying
 		// by the outbox row id would spread one order's events across
 		// partitions and silently break ordering.
-		err := p.producer.ProduceKey(
+		eventID := event.EventID
+		if eventID == "" {
+			eventID = messaging.NewEventID()
+		}
+
+		err := p.producer.ProduceEvent(
 			publishCtx,
 			strconv.FormatInt(event.AggregateID, 10),
-			event.EventType,
-			event.Payload,
+			messaging.Event{
+				ID:            eventID,
+				Type:          event.EventType,
+				Version:       1,
+				OccurredAt:    event.CreatedAt,
+				CorrelationID: event.CorrelationID,
+				CausationID:   event.CausationID,
+				Data:          event.Payload,
+			},
 		)
 		cancel()
 
