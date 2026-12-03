@@ -36,9 +36,9 @@ func NewOrderEventConsumer(orders Order, log *logrus.Entry) *OrderEventConsumer 
 // PaymentSuccessfulEventAttributes extracts the business ids from the event
 // payload. It runs in the WithEventAttributes decorator, so the handler itself
 // stays free of telemetry calls.
-func PaymentSuccessfulEventAttributes(data json.RawMessage) []messaging.Attribute {
+func PaymentSuccessfulEventAttributes(event messaging.Event) []messaging.Attribute {
 	var payment events.PaymentPayload
-	if err := json.Unmarshal(data, &payment); err != nil {
+	if err := json.Unmarshal(event.Data, &payment); err != nil {
 		return nil
 	}
 
@@ -51,9 +51,9 @@ func PaymentSuccessfulEventAttributes(data json.RawMessage) []messaging.Attribut
 
 // ShipmentUpdatedEventAttributes extracts the shipment/order ids from the
 // shipment.updated payload.
-func ShipmentUpdatedEventAttributes(data json.RawMessage) []messaging.Attribute {
+func ShipmentUpdatedEventAttributes(event messaging.Event) []messaging.Attribute {
 	var shipment events.ShipmentPayload
-	if err := json.Unmarshal(data, &shipment); err != nil {
+	if err := json.Unmarshal(event.Data, &shipment); err != nil {
 		return nil
 	}
 
@@ -67,10 +67,10 @@ func ShipmentUpdatedEventAttributes(data json.RawMessage) []messaging.Attribute 
 // HandlePaymentSuccessful moves the order to PAID.
 func (c *OrderEventConsumer) HandlePaymentSuccessful(
 	ctx context.Context,
-	data json.RawMessage,
+	event messaging.Event,
 ) messaging.HandlerResult {
 	var payment events.PaymentPayload
-	if err := json.Unmarshal(data, &payment); err != nil {
+	if err := json.Unmarshal(event.Data, &payment); err != nil {
 		c.log.WithError(err).Warn("invalid payment.successful payload")
 		return messaging.HandlerResult{Err: fmt.Errorf("decode payment.successful payload: %w", err)}
 	}
@@ -78,7 +78,7 @@ func (c *OrderEventConsumer) HandlePaymentSuccessful(
 	ctx, cancel := context.WithTimeout(ctx, orderEventTimeout)
 	defer cancel()
 
-	if err := c.orders.MarkPaid(ctx, payment.OrderID); err != nil {
+	if err := c.orders.MarkPaid(ctx, payment.OrderID, event.ID, event.Type); err != nil {
 		retry, err := c.handleError(err, "payment.successful", payment.OrderID)
 		return messaging.HandlerResult{Retry: retry, Err: err}
 	}
@@ -104,10 +104,10 @@ const shipmentStatusDelivered = "DELIVERED"
 // that is not an actual delivery is acknowledged and ignored.
 func (c *OrderEventConsumer) HandleShipmentDelivered(
 	ctx context.Context,
-	data json.RawMessage,
+	event messaging.Event,
 ) messaging.HandlerResult {
 	var shipment events.ShipmentPayload
-	if err := json.Unmarshal(data, &shipment); err != nil {
+	if err := json.Unmarshal(event.Data, &shipment); err != nil {
 		c.log.WithError(err).Warn("invalid shipment.updated payload")
 		return messaging.HandlerResult{Err: fmt.Errorf("decode shipment.updated payload: %w", err)}
 	}
@@ -125,7 +125,7 @@ func (c *OrderEventConsumer) HandleShipmentDelivered(
 	ctx, cancel := context.WithTimeout(ctx, orderEventTimeout)
 	defer cancel()
 
-	if err := c.orders.MarkCompleted(ctx, shipment.OrderID); err != nil {
+	if err := c.orders.MarkCompleted(ctx, shipment.OrderID, event.ID, event.Type); err != nil {
 		retry, err := c.handleError(err, "shipment.delivered", shipment.OrderID)
 		return messaging.HandlerResult{Retry: retry, Err: err}
 	}

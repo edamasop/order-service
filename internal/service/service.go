@@ -17,8 +17,8 @@ type Order interface {
 	List(ctx context.Context) ([]schema.OrderResponse, error)
 
 	// MarkPaid and MarkCompleted are driven by Kafka events, not by HTTP.
-	MarkPaid(ctx context.Context, orderID int64) error
-	MarkCompleted(ctx context.Context, orderID int64) error
+	MarkPaid(ctx context.Context, orderID int64, causeEventID, causeEventType string) error
+	MarkCompleted(ctx context.Context, orderID int64, causeEventID, causeEventType string) error
 }
 
 type Services struct {
@@ -27,6 +27,6 @@ type Services struct {
 
 func NewServices(repos *repository.Repositories, entry *logrus.Entry) *Services {
 	return &Services{
-		Order: NewOrderService(repos.Order, repos.Outbox, repos.TxManager, entry),
+		Order: NewOrderService(repos.Order, repos.Outbox, repos.Inbox, repos.TxManager, entry),
 	}
 }

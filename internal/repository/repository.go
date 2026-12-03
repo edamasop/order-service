@@ -19,6 +19,12 @@ type Order interface {
 	Delete(ctx context.Context, id int64) error
 }
 
+type Inbox interface {
+	// MarkProcessed inserts (consumer, eventID) into the inbox and reports
+	// whether it was new. It must be called inside the business transaction.
+	MarkProcessed(ctx context.Context, consumer, eventID, eventType string) (bool, error)
+}
+
 type Outbox interface {
 	Create(ctx context.Context, event *model.OutboxEvent) error
 	GetByID(ctx context.Context, id int64) (*model.OutboxEvent, error)
@@ -39,6 +45,7 @@ type Repositories struct {
 	TxManager TxManager
 	Order     Order
 	Outbox    Outbox
+	Inbox     Inbox
 }
 
 func NewRepositories(db *pgxpool.Pool) *Repositories {
@@ -46,5 +53,6 @@ func NewRepositories(db *pgxpool.Pool) *Repositories {
 		TxManager: postgres.NewTxManager(db),
 		Order:     postgres.NewOrderRepository(db),
 		Outbox:    postgres.NewOutboxRepository(db),
+		Inbox:     postgres.NewInboxRepository(db),
 	}
 }
