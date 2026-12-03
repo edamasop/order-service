@@ -23,6 +23,10 @@ func (m *TxManager) WithinTransaction(
 	ctx context.Context,
 	fn func(ctx context.Context) error,
 ) error {
+	if _, ok := ctx.Value(txKey{}).(pgx.Tx); ok {
+		return fn(ctx)
+	}
+
 	tx, err := m.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err

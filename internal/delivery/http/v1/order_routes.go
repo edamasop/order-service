@@ -15,4 +15,6 @@ func RegisterOrderRoutes(
 	mux.HandleFunc("PUT /v1/orders/{id}", handler.Update)
 
 	mux.HandleFunc("DELETE /v1/orders/{id}", handler.Delete)
+
+	mux.HandleFunc("POST /v1/orders/{id}/cancel", handler.Cancel)
 }

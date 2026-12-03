@@ -18,13 +18,14 @@ ENV CGO_ENABLED=0
 
 COPY events/ ./events/
 COPY messaging/ ./messaging/
+COPY auth-service/ ./auth-service/
 COPY order-service/ ./order-service/
 
 # Rebuild the workspace with just the modules this image needs: the go.work in
 # the repository lists every service, and go refuses to start when a listed
 # directory is absent from the build context.
 RUN rm -f go.work go.work.sum \
-    && go work init ./events ./messaging ./order-service \
+    && go work init ./events ./messaging ./auth-service ./order-service \
     && go build -trimpath -ldflags="-s -w" -o /out/order-service ./order-service
 
 FROM alpine:3.22

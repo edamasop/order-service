@@ -95,6 +95,55 @@ func (c *OrderEventConsumer) HandlePaymentSuccessful(
 	}
 }
 
+// HandlePaymentFailed moves an unpaid order to PAYMENT_FAILED. A late failure
+// for an already paid order is ignored by the domain transition.
+func (c *OrderEventConsumer) HandlePaymentFailed(
+	ctx context.Context,
+	event messaging.Event,
+) messaging.HandlerResult {
+	var payment events.PaymentPayload
+	if err := json.Unmarshal(event.Data, &payment); err != nil {
+		c.log.WithError(err).Warn("invalid payment.failed payload")
+		return messaging.HandlerResult{Err: fmt.Errorf("decode payment.failed payload: %w", err)}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, orderEventTimeout)
+	defer cancel()
+
+	if err := c.orders.MarkPaymentFailed(ctx, payment.OrderID, event.ID, event.Type); err != nil {
+		retry, err := c.handleError(err, "payment.failed", payment.OrderID)
+		return messaging.HandlerResult{Retry: retry, Err: err}
+	}
+
+	return messaging.HandlerResult{
+		Attributes: []messaging.Attribute{{Key: "order.status", Value: "PAYMENT_FAILED"}},
+	}
+}
+
+// HandlePaymentRefunded cancels the order after payment-service refunds it.
+func (c *OrderEventConsumer) HandlePaymentRefunded(
+	ctx context.Context,
+	event messaging.Event,
+) messaging.HandlerResult {
+	var payment events.PaymentPayload
+	if err := json.Unmarshal(event.Data, &payment); err != nil {
+		c.log.WithError(err).Warn("invalid payment.refunded payload")
+		return messaging.HandlerResult{Err: fmt.Errorf("decode payment.refunded payload: %w", err)}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, orderEventTimeout)
+	defer cancel()
+
+	if err := c.orders.MarkCancelled(ctx, payment.OrderID, event.ID, event.Type); err != nil {
+		retry, err := c.handleError(err, "payment.refunded", payment.OrderID)
+		return messaging.HandlerResult{Retry: retry, Err: err}
+	}
+
+	return messaging.HandlerResult{
+		Attributes: []messaging.Attribute{{Key: "order.status", Value: "CANCELLED"}},
+	}
+}
+
 // shipmentStatusDelivered is the status the shipment service puts into
 // ShipmentPayload.Status once the parcel reached the customer.
 const shipmentStatusDelivered = "DELIVERED"

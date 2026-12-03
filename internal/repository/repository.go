@@ -19,6 +19,10 @@ type Order interface {
 	Delete(ctx context.Context, id int64) error
 }
 
+type Idempotency interface {
+	Execute(ctx context.Context, ownerID int64, key, method, path, requestHash string, action func(context.Context) (int, []byte, error)) (status int, response []byte, replayed bool, err error)
+}
+
 type Inbox interface {
 	// MarkProcessed inserts (consumer, eventID) into the inbox and reports
 	// whether it was new. It must be called inside the business transaction.
@@ -42,17 +46,19 @@ type Outbox interface {
 }
 
 type Repositories struct {
-	TxManager TxManager
-	Order     Order
-	Outbox    Outbox
-	Inbox     Inbox
+	TxManager   TxManager
+	Order       Order
+	Outbox      Outbox
+	Inbox       Inbox
+	Idempotency Idempotency
 }
 
 func NewRepositories(db *pgxpool.Pool) *Repositories {
 	return &Repositories{
-		TxManager: postgres.NewTxManager(db),
-		Order:     postgres.NewOrderRepository(db),
-		Outbox:    postgres.NewOutboxRepository(db),
-		Inbox:     postgres.NewInboxRepository(db),
+		TxManager:   postgres.NewTxManager(db),
+		Order:       postgres.NewOrderRepository(db),
+		Outbox:      postgres.NewOutboxRepository(db),
+		Inbox:       postgres.NewInboxRepository(db),
+		Idempotency: postgres.NewIdempotencyRepository(db),
 	}
 }

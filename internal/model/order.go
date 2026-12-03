@@ -20,11 +20,12 @@ type Order struct {
 type OrderStatus string
 
 const (
-	OrderStatusPending   OrderStatus = "PENDING"
-	OrderStatusCreated   OrderStatus = "CREATED"
-	OrderStatusPaid      OrderStatus = "PAID"
-	OrderStatusCancelled OrderStatus = "CANCELLED"
-	OrderStatusCompleted OrderStatus = "COMPLETED"
+	OrderStatusPending       OrderStatus = "PENDING"
+	OrderStatusCreated       OrderStatus = "CREATED"
+	OrderStatusPaid          OrderStatus = "PAID"
+	OrderStatusPaymentFailed OrderStatus = "PAYMENT_FAILED"
+	OrderStatusCancelled     OrderStatus = "CANCELLED"
+	OrderStatusCompleted     OrderStatus = "COMPLETED"
 )
 
 // OutboxEvent mirrors a single orders_outbox row.

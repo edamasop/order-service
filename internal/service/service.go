@@ -10,15 +10,18 @@ import (
 )
 
 type Order interface {
-	Create(ctx context.Context, dto *schema.OrderCreate) error
+	Create(ctx context.Context, dto *schema.OrderCreate) (*schema.OrderResponse, error)
 	GetByID(ctx context.Context, id int64) (*schema.OrderResponse, error)
 	Update(ctx context.Context, id int64, dto *schema.OrderUpdate) error
 	Delete(ctx context.Context, id int64) error
 	List(ctx context.Context) ([]schema.OrderResponse, error)
+	Cancel(ctx context.Context, orderID int64) error
 
 	// MarkPaid and MarkCompleted are driven by Kafka events, not by HTTP.
 	MarkPaid(ctx context.Context, orderID int64, causeEventID, causeEventType string) error
 	MarkCompleted(ctx context.Context, orderID int64, causeEventID, causeEventType string) error
+	MarkPaymentFailed(ctx context.Context, orderID int64, causeEventID, causeEventType string) error
+	MarkCancelled(ctx context.Context, orderID int64, causeEventID, causeEventType string) error
 }
 
 type Services struct {

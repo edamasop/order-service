@@ -23,7 +23,9 @@ type fakeOrderService struct {
 	markCompletedErr   error
 }
 
-func (f *fakeOrderService) Create(context.Context, *schema.OrderCreate) error { return nil }
+func (f *fakeOrderService) Create(context.Context, *schema.OrderCreate) (*schema.OrderResponse, error) {
+	return nil, nil
+}
 func (f *fakeOrderService) GetByID(context.Context, int64) (*schema.OrderResponse, error) {
 	return nil, nil
 }
@@ -46,6 +48,12 @@ func (f *fakeOrderService) MarkCompleted(_ context.Context, orderID int64, event
 	f.gotEventType = eventType
 	return f.markCompletedErr
 }
+
+func (f *fakeOrderService) MarkPaymentFailed(context.Context, int64, string, string) error {
+	return nil
+}
+func (f *fakeOrderService) MarkCancelled(context.Context, int64, string, string) error { return nil }
+func (f *fakeOrderService) Cancel(context.Context, int64) error                        { return nil }
 
 func TestHandlePaymentSuccessful(t *testing.T) {
 	transient := errors.New("database is down")

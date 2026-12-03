@@ -44,8 +44,10 @@ func NewOrderService(
 	}
 }
 
-func (s *OrderService) Create(ctx context.Context, dto *schema.OrderCreate) error {
-	return s.txManager.WithinTransaction(ctx, func(ctx context.Context) error {
+func (s *OrderService) Create(ctx context.Context, dto *schema.OrderCreate) (*schema.OrderResponse, error) {
+	var created *model.Order
+
+	err := s.txManager.WithinTransaction(ctx, func(ctx context.Context) error {
 		order := &model.Order{
 			CustomerID:  dto.CustomerID,
 			OrderNumber: dto.OrderNumber,
@@ -68,9 +70,22 @@ func (s *OrderService) Create(ctx context.Context, dto *schema.OrderCreate) erro
 		}
 
 		s.log.WithField("order_id", order.ID).Info("order created")
+		created = order
 
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &schema.OrderResponse{
+		ID:          created.ID,
+		CustomerID:  created.CustomerID,
+		OrderNumber: created.OrderNumber,
+		Status:      created.Status,
+		Currency:    created.Currency,
+		TotalAmount: created.TotalAmount,
+	}, nil
 }
 
 func (s *OrderService) GetByID(ctx context.Context, id int64) (*schema.OrderResponse, error) {
@@ -187,6 +202,69 @@ func (s *OrderService) MarkCompleted(ctx context.Context, orderID int64, causeEv
 		}
 
 		order.Status = model.OrderStatusCompleted
+		return true, nil
+	})
+}
+
+// Cancel cancels an unpaid order. A paid order must be refunded first, which
+// emits payment.refunded and is applied by MarkCancelled.
+func (s *OrderService) Cancel(ctx context.Context, orderID int64) error {
+	if orderID <= 0 {
+		return fmt.Errorf("%w: order id must be positive", ErrInvalidArgument)
+	}
+
+	return s.txManager.WithinTransaction(ctx, func(ctx context.Context) error {
+		order, err := s.orderRepository.GetByIDForUpdate(ctx, orderID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrOrderNotFound
+			}
+			return err
+		}
+
+		switch order.Status {
+		case model.OrderStatusCancelled:
+			return nil
+		case model.OrderStatusCreated, model.OrderStatusPaymentFailed, model.OrderStatusPending:
+			order.Status = model.OrderStatusCancelled
+		default:
+			return fmt.Errorf("%w: %s order must be refunded first", ErrInvalidTransition, order.Status)
+		}
+
+		if err := s.orderRepository.Update(ctx, order); err != nil {
+			return err
+		}
+		return s.createOutboxEvent(ctx, order, events.OrderCancelled, "")
+	})
+}
+
+// MarkPaymentFailed records a failed payment attempt. A late failure never
+// moves an already paid order backwards.
+func (s *OrderService) MarkPaymentFailed(ctx context.Context, orderID int64, causeEventID, causeEventType string) error {
+	return s.applyStatusTransition(ctx, orderID, events.OrderPaymentFailed, causeEventID, causeEventType, func(order *model.Order) (bool, error) {
+		switch order.Status {
+		case model.OrderStatusPaymentFailed, model.OrderStatusPaid, model.OrderStatusCompleted:
+			return false, nil
+		case model.OrderStatusCancelled:
+			return false, fmt.Errorf("%w: order %d", ErrOrderCancelled, orderID)
+		}
+
+		order.Status = model.OrderStatusPaymentFailed
+		return true, nil
+	})
+}
+
+// MarkCancelled applies payment.refunded and cancels the order.
+func (s *OrderService) MarkCancelled(ctx context.Context, orderID int64, causeEventID, causeEventType string) error {
+	return s.applyStatusTransition(ctx, orderID, events.OrderCancelled, causeEventID, causeEventType, func(order *model.Order) (bool, error) {
+		switch order.Status {
+		case model.OrderStatusCancelled:
+			return false, nil
+		case model.OrderStatusCompleted:
+			return false, fmt.Errorf("%w: completed order cannot be cancelled", ErrInvalidTransition)
+		}
+
+		order.Status = model.OrderStatusCancelled
 		return true, nil
 	})
 }

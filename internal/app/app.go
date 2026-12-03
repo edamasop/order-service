@@ -16,6 +16,7 @@ import (
 	"order-service/internal/config"
 	delivery "order-service/internal/delivery/http"
 
+	"github.com/edamasop/auth/auth"
 	"github.com/edamasop/events"
 	"github.com/edamasop/messaging"
 	lokilog "github.com/edamasop/messaging/logging"
@@ -139,6 +140,20 @@ func Run() {
 			orderEvents.HandleShipmentDelivered,
 		),
 	)
+	consumer.RegisterHandler(
+		string(events.PaymentStatusFailed),
+		messaging.WithEventAttributes(
+			service.PaymentSuccessfulEventAttributes,
+			orderEvents.HandlePaymentFailed,
+		),
+	)
+	consumer.RegisterHandler(
+		string(events.PaymentStatusRefunded),
+		messaging.WithEventAttributes(
+			service.PaymentSuccessfulEventAttributes,
+			orderEvents.HandlePaymentRefunded,
+		),
+	)
 
 	go func() {
 		log.Info("Starting message consumption engine...")
@@ -163,8 +178,11 @@ func Run() {
 	outboxPoller := service.NewOutboxPoller(repos.Outbox, producer, entry)
 	outboxPoller.Start(ctx)
 
-	handlerChain := delivery.NewRouter(delivery.NewHandlers(services), delivery.Options{
+	authManager := auth.NewManager(cfg.AuthJWTSecret, 24*time.Hour)
+
+	handlerChain := delivery.NewRouter(delivery.NewHandlers(services, repos.Idempotency), delivery.Options{
 		AllowedOrigins: cfg.AllowedOrigins,
+		Auth:           authManager,
 		Monitoring: delivery.MonitoringDeps{
 			Service:  "order-service",
 			DB:       dbPool,
