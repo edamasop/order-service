@@ -18,6 +18,7 @@ ENV CGO_ENABLED=0
 
 COPY events/ ./events/
 COPY messaging/ ./messaging/
+COPY observability/ ./observability/
 COPY auth-service/ ./auth-service/
 COPY order-service/ ./order-service/
 
@@ -25,7 +26,7 @@ COPY order-service/ ./order-service/
 # the repository lists every service, and go refuses to start when a listed
 # directory is absent from the build context.
 RUN rm -f go.work go.work.sum \
-    && go work init ./events ./messaging ./auth-service ./order-service \
+    && go work init ./events ./messaging ./observability ./auth-service ./order-service \
     && go build -trimpath -ldflags="-s -w" -o /out/order-service ./order-service
 
 FROM alpine:3.22

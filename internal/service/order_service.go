@@ -9,7 +9,7 @@ import (
 
 	"github.com/edamasop/events"
 	"github.com/edamasop/messaging"
-	"github.com/edamasop/messaging/tracing"
+	"github.com/edamasop/observability/tracing"
 	"github.com/jackc/pgx/v5"
 	"github.com/sirupsen/logrus"
 
