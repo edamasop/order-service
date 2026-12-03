@@ -49,6 +49,12 @@ func (f *fakeOrderRepository) Update(_ context.Context, order *model.Order) erro
 	return nil
 }
 func (f *fakeOrderRepository) Delete(context.Context, int64) error { return nil }
+func (r *fakeOrderRepository) GetAllOrdersByPage(ctx context.Context, page int, size int) ([]model.Order, error) {
+	return nil, nil
+}
+func (r *fakeOrderRepository) GetUserOrdersByPage(ctx context.Context, userID int, page int, size int) ([]model.Order, error) {
+	return nil, nil
+}
 
 type fakeOutbox struct {
 	events []*model.OutboxEvent

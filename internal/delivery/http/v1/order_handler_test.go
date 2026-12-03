@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/edamasop/auth/auth"
 	"order-service/internal/idempotency"
 	"order-service/internal/schema"
+
+	"github.com/edamasop/auth/auth"
 )
 
 type orderServiceStub struct{ calls int }
@@ -24,8 +25,13 @@ func (*orderServiceStub) GetByID(context.Context, int64) (*schema.OrderResponse,
 }
 func (*orderServiceStub) Update(context.Context, int64, *schema.OrderUpdate) error { return nil }
 func (*orderServiceStub) Delete(context.Context, int64) error                      { return nil }
-func (*orderServiceStub) List(context.Context) ([]schema.OrderResponse, error)     { return nil, nil }
-func (*orderServiceStub) Cancel(context.Context, int64) error                      { return nil }
+func (*orderServiceStub) GetAllOrders(context.Context, int, int) ([]schema.OrderResponse, error) {
+	return nil, nil
+}
+func (*orderServiceStub) GetUserOrders(context.Context, int, int, int) ([]schema.OrderResponse, error) {
+	return nil, nil
+}
+func (*orderServiceStub) Cancel(context.Context, int64) error { return nil }
 
 type idempotencyEntry struct {
 	status int

@@ -31,8 +31,12 @@ func (f *fakeOrderService) GetByID(context.Context, int64) (*schema.OrderRespons
 }
 func (f *fakeOrderService) Update(context.Context, int64, *schema.OrderUpdate) error { return nil }
 func (f *fakeOrderService) Delete(context.Context, int64) error                      { return nil }
-func (f *fakeOrderService) List(context.Context) ([]schema.OrderResponse, error)     { return nil, nil }
-
+func (f *fakeOrderService) GetAllOrders(context.Context, int, int) ([]schema.OrderResponse, error) {
+	return nil, nil
+}
+func (f *fakeOrderService) GetUserOrders(context.Context, int, int, int) ([]schema.OrderResponse, error) {
+	return nil, nil
+}
 func (f *fakeOrderService) MarkPaid(_ context.Context, orderID int64, eventID, eventType string) error {
 	f.markPaidCalls++
 	f.gotOrderID = orderID
