@@ -17,6 +17,8 @@ type Order interface {
 	GetByIDForUpdate(ctx context.Context, id int64) (*model.Order, error)
 	Update(ctx context.Context, order *model.Order) error
 	Delete(ctx context.Context, id int64) error
+	GetAllOrdersByPage(ctx context.Context, page int, size int) ([]model.Order, error)
+	GetUserOrdersByPage(ctx context.Context, userID, page int, size int) ([]model.Order, error)
 }
 
 type Idempotency interface {

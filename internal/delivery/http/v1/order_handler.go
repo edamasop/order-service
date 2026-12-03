@@ -22,7 +22,8 @@ type OrderService interface {
 	GetByID(ctx context.Context, id int64) (*schema.OrderResponse, error)
 	Update(ctx context.Context, id int64, dto *schema.OrderUpdate) error
 	Delete(ctx context.Context, id int64) error
-	List(ctx context.Context) ([]schema.OrderResponse, error)
+	GetAllOrders(ctx context.Context, page, size int) ([]schema.OrderResponse, error)
+	GetUserOrders(ctx context.Context, userID, page, size int) ([]schema.OrderResponse, error)
 	Cancel(ctx context.Context, orderID int64) error
 }
 
@@ -130,13 +131,44 @@ func (h *OrderHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, order)
 }
 
-func (h *OrderHandler) List(w http.ResponseWriter, r *http.Request) {
+func (h *OrderHandler) GetAllOrders(w http.ResponseWriter, r *http.Request) {
+
 	if !auth.IsAdmin(r.Context()) {
 		http.Error(w, "admin role required", http.StatusForbidden)
 		return
 	}
 
-	orders, err := h.service.List(r.Context())
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	size, _ := strconv.Atoi(r.URL.Query().Get("size"))
+	if page == 0 || size == 0 {
+		page = 1
+		size = 20
+	}
+
+	orders, err := h.service.GetAllOrders(r.Context(), page, size)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, orders)
+}
+
+func (h *OrderHandler) GetUserOrders(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.ClaimsFromContext(r.Context())
+	if !ok {
+		http.Error(w, "authentication required", http.StatusUnauthorized)
+		return
+	}
+
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	size, _ := strconv.Atoi(r.URL.Query().Get("size"))
+	if page == 0 || size == 0 {
+		page = 1
+		size = 20
+	}
+
+	orders, err := h.service.GetUserOrders(r.Context(), int(claims.UserID), page, size)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -14,7 +14,8 @@ type Order interface {
 	GetByID(ctx context.Context, id int64) (*schema.OrderResponse, error)
 	Update(ctx context.Context, id int64, dto *schema.OrderUpdate) error
 	Delete(ctx context.Context, id int64) error
-	List(ctx context.Context) ([]schema.OrderResponse, error)
+	GetAllOrders(ctx context.Context, page, size int) ([]schema.OrderResponse, error)
+	GetUserOrders(ctx context.Context, userID, page, size int) ([]schema.OrderResponse, error)
 	Cancel(ctx context.Context, orderID int64) error
 
 	// MarkPaid and MarkCompleted are driven by Kafka events, not by HTTP.

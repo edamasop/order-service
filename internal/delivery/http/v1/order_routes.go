@@ -8,7 +8,9 @@ func RegisterOrderRoutes(
 ) {
 	mux.HandleFunc("POST /v1/orders", handler.Create)
 
-	mux.HandleFunc("GET /v1/orders", handler.List)
+	mux.HandleFunc("GET /v1/orders", handler.GetUserOrders)
+
+	mux.HandleFunc("GET /v1/all/orders", handler.GetAllOrders)
 
 	mux.HandleFunc("GET /v1/orders/{id}", handler.GetByID)
 

@@ -19,6 +19,7 @@ import (
 )
 
 const inboxConsumer = "order-service"
+const limit = 20
 
 type OrderService struct {
 	orderRepository  repository.Order
@@ -162,10 +163,54 @@ func (s *OrderService) Delete(ctx context.Context, id int64) error {
 	})
 }
 
-func (s *OrderService) List(ctx context.Context) ([]schema.OrderResponse, error) {
-	//TODO implement me
-	s.log.WithField("func", "List").Trace("implement me")
-	return []schema.OrderResponse{}, nil
+func (s *OrderService) GetAllOrders(ctx context.Context, page, size int) ([]schema.OrderResponse, error) {
+	page = max(page, 0)
+	size = min(max(0, size), limit)
+
+	orders, err := s.orderRepository.GetAllOrdersByPage(ctx, page, size)
+	if err != nil {
+		s.log.WithError(err).Error("failed to get orders")
+		return nil, err
+	}
+
+	resp := []schema.OrderResponse{}
+	for _, order := range orders {
+		resp = append(resp, schema.OrderResponse{
+			ID:          order.ID,
+			CustomerID:  order.CustomerID,
+			OrderNumber: order.OrderNumber,
+			Status:      order.Status,
+			Currency:    order.Currency,
+			TotalAmount: order.TotalAmount,
+		})
+	}
+
+	return resp, nil
+}
+
+func (s *OrderService) GetUserOrders(ctx context.Context, userID, page, size int) ([]schema.OrderResponse, error) {
+	page = max(page, 0)
+	size = min(max(0, size), limit)
+
+	orders, err := s.orderRepository.GetUserOrdersByPage(ctx, userID, page, size)
+	if err != nil {
+		s.log.WithError(err).Error("failed to get orders")
+		return nil, err
+	}
+
+	resp := []schema.OrderResponse{}
+	for _, order := range orders {
+		resp = append(resp, schema.OrderResponse{
+			ID:          order.ID,
+			CustomerID:  order.CustomerID,
+			OrderNumber: order.OrderNumber,
+			Status:      order.Status,
+			Currency:    order.Currency,
+			TotalAmount: order.TotalAmount,
+		})
+	}
+
+	return resp, nil
 }
 
 // MarkPaid applies the payment.successful event. It is idempotent: an order
